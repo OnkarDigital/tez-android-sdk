@@ -493,3 +493,35 @@ internal class TezQrBorderRingView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 }
+
+/**
+ * Slim progress bar drawn along the bottom edge of the "I've Paid" button
+ * to show countdown progress toward the next 60s auto-status check.
+ */
+internal class TezBottomProgressView(context: Context) : View(context) {
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private var progress = 0f
+
+    fun setColors(fillColor: Int, trackColor: Int) {
+        fillPaint.color = fillColor
+        trackPaint.color = trackColor
+        invalidate()
+    }
+
+    fun setProgress(value: Float) {
+        progress = value.coerceIn(0f, 1f)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        canvas.drawRect(0f, 0f, w, h, trackPaint)
+        if (progress > 0f) {
+            canvas.drawRect(0f, 0f, w * progress, h, fillPaint)
+        }
+    }
+}

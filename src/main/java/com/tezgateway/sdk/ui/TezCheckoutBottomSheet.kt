@@ -120,6 +120,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
     private var qrDialog: Dialog? = null
     private var qrExpiryJob: Job? = null
     private var qrBorderRing: TezQrBorderRingView? = null
+    private var qrBtnProgress: TezBottomProgressView? = null
     private var qrTimerLabel: TextView? = null
     private var themeIdCurrent = 1
     private var headerColorCurrent = Color.GRAY
@@ -494,7 +495,9 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                 qrImageView.contentDescription = "Payment QR code. Tap to enlarge."
                 qrImageView.setOnClickListener { showQrFullScreen(bitmap) }
                 v.findViewById<TextView>(R.id.tez_qr_description)?.let {
-                    it.text = "${it.text}  ·  Tap QR to enlarge"
+                    it.text = "Pay with any UPI app · Tap QR to enlarge"
+                    it.maxLines = 1
+                    it.ellipsize = android.text.TextUtils.TruncateAt.END
                 }
 
                 // Tint the "I've Paid" button to match the merchant's header color
@@ -502,8 +505,6 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                     btnQrPaid.backgroundTintList =
                         android.content.res.ColorStateList.valueOf(headerColor)
                 }
-
-                setupQrExpiryRingAndTimer(v, qrSection, qrImageView, themeId, headerColor)
 
                 // In manual mode, the user must submit UTR. Hide the "I've Paid" check status button.
                 if (settings.method.equals("Manual", ignoreCase = true)) {
@@ -517,6 +518,8 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                         startPolling()
                     }
                 }
+
+                setupQrExpiryRingAndTimer(v, qrSection, qrImageView, btnQrPaid, themeId, headerColor)
             }
         }
 
@@ -891,14 +894,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         pollingService?.stopPolling()
         statusMessage.text = "Doing one final check…"
 
-        val poller = pollingService ?: StatusPollingService(
-            baseUrl = baseUrl, userToken = userToken, orderId = orderId,
-            callback = object : TezPaymentCallback {
-                override fun onPaymentSuccess(orderId: String, utr: String) {}
-                override fun onPaymentFailed(orderId: String, reason: String) {}
-                override fun onPaymentPending(orderId: String) {}
-            }
-        )
+        val poller = oneShotPoller()
 
         lifecycleScope.launch(Dispatchers.IO) {
             val result = poller.checkOnce()
@@ -1075,6 +1071,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         rootView: View,
         qrSection: View,
         qrImageView: ImageView,
+        btnQrPaid: Button,
         themeId: Int,
         headerColor: Int
     ) {
@@ -1145,6 +1142,61 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         val totalSeconds = (settings.qrExpiresInSeconds ?: 300).coerceAtLeast(0)
         qrExpiryJob?.cancel()
 
+        // Attach slim bottom-border progress bar onto btnQrPaid (when visible)
+        var btnProgressView: TezBottomProgressView? = null
+        if (btnQrPaid.visibility == View.VISIBLE) {
+            val btnParent = btnQrPaid.parent as? ViewGroup
+            val fillCol = when (themeId) {
+                3 -> Color.BLACK
+                4 -> 0xFF121212.toInt()
+                else -> Color.WHITE
+            }
+            val trackCol = when (themeId) {
+                3, 4 -> 0x33000000
+                else -> 0x3DFFFFFF
+            }
+            if (btnParent is FrameLayout) {
+                btnProgressView = qrBtnProgress ?: TezBottomProgressView(ctx).apply {
+                    setColors(fillCol, trackCol)
+                }.also { pv ->
+                    qrBtnProgress = pv
+                    btnParent.addView(
+                        pv,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (3 * d).toInt(),
+                            android.view.Gravity.BOTTOM
+                        )
+                    )
+                }
+            } else if (btnParent != null) {
+                val bIdx = btnParent.indexOfChild(btnQrPaid)
+                val bLp = btnQrPaid.layoutParams
+                val btnFrame = FrameLayout(ctx).apply {
+                    clipToOutline = true
+                }
+                btnParent.removeViewAt(bIdx)
+                btnFrame.addView(
+                    btnQrPaid,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+                btnProgressView = TezBottomProgressView(ctx).apply {
+                    setColors(fillCol, trackCol)
+                }.also { pv ->
+                    qrBtnProgress = pv
+                    btnFrame.addView(
+                        pv,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (3 * d).toInt(),
+                            android.view.Gravity.BOTTOM
+                        )
+                    )
+                }
+                btnParent.addView(btnFrame, bIdx, bLp)
+            }
+        }
+
         if (totalSeconds <= 0) {
             timerTv.text = "QR expired"
             timerTv.setTextColor(style.urgentColor)
@@ -1156,6 +1208,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         ringView.startDrain(totalSeconds * 1000L)
         qrExpiryJob = lifecycleScope.launch {
             var remaining = totalSeconds
+            var elapsed = 0
             while (remaining >= 0 && !resultDelivered && isAdded) {
                 val mins = remaining / 60
                 val secs = remaining % 60
@@ -1179,12 +1232,36 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                     }
                 }
 
+                if (btnQrPaid.visibility == View.VISIBLE && remaining > 0) {
+                    val cycleElapsed = elapsed % 60
+                    val nextCheckIn = 60 - cycleElapsed
+                    btnQrPaid.text = "I've Paid · Next check in ${nextCheckIn}s"
+                    btnProgressView?.setProgress(cycleElapsed / 60f)
+
+                    if (elapsed > 0 && cycleElapsed == 0) {
+                        btnQrPaid.text = "Checking status..."
+                        btnProgressView?.setProgress(1f)
+                        val shot = withContext(Dispatchers.IO) {
+                            oneShotPoller().checkOnce()
+                        }
+                        if (!isAdded || resultDelivered) break
+                        if (shot.status == "SUCCESS" || shot.status == "FAILURE") {
+                            paymentSection.visibility = View.GONE
+                            amountSection.visibility = View.GONE
+                            checkingSection.visibility = View.VISIBLE
+                            handleResolvedStatus(shot.status, shot.utr, shot.message)
+                            break
+                        }
+                    }
+                }
+
                 if (remaining == 0) {
                     onQrExpired()
                     break
                 }
                 delay(1000L)
                 remaining--
+                elapsed++
             }
         }
     }
@@ -1199,6 +1276,17 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         val urgentColor: Int
     )
 
+    private fun oneShotPoller(): StatusPollingService = pollingService ?: StatusPollingService(
+        baseUrl = baseUrl,
+        userToken = userToken,
+        orderId = orderId,
+        callback = object : TezPaymentCallback {
+            override fun onPaymentSuccess(orderId: String, utr: String) {}
+            override fun onPaymentFailed(orderId: String, reason: String) {}
+            override fun onPaymentPending(orderId: String) {}
+        }
+    )
+
     private fun onQrExpired() {
         if (resultDelivered || !isAdded) return
         pollingService?.stopPolling()
@@ -1206,15 +1294,30 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         paymentSection.visibility = View.GONE
         amountSection.visibility = View.GONE
         checkingSection.visibility = View.VISIBLE
-        resolvedStatus = "PENDING"
-        resolvedReason = "QR expired"
-        showResult(
-            iconText    = "⏳",
-            title       = "QR Expired",
-            subtitle    = "Payment time limit ended.\nPlease close and start a new payment.",
-            cardBgColor = 0xFFFFF8E1.toInt(),
-            titleColor  = 0xFFE65100.toInt()
-        )
+        statusMessage.text = "Checking final payment status..."
+        statusMessage.visibility = View.VISIBLE
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val shot = oneShotPoller().checkOnce()
+            withContext(Dispatchers.Main) {
+                if (!isAdded || resultDelivered) return@withContext
+                if (shot.status == "SUCCESS" || shot.status == "FAILURE") {
+                    handleResolvedStatus(shot.status, shot.utr, shot.message)
+                } else {
+                    resolvedStatus = "PENDING"
+                    resolvedReason = "QR expired"
+                    showResult(
+                        iconText    = "⏳",
+                        title       = "QR Expired",
+                        subtitle    = "Payment time limit ended.\nIf you already paid, tap Check Again.",
+                        cardBgColor = 0xFFFFF8E1.toInt(),
+                        titleColor  = 0xFFE65100.toInt()
+                    )
+                    btnCheckStatus.visibility = View.VISIBLE
+                    (btnCheckStatus as? TextView)?.text = "Check Again"
+                }
+            }
+        }
     }
 
     /** W8/W9 — animated ✓ / ✗ icon, placed where the text icon sits in every theme. */
