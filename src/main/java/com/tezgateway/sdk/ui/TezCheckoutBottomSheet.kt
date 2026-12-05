@@ -495,7 +495,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                 qrImageView.contentDescription = "Payment QR code. Tap to enlarge."
                 qrImageView.setOnClickListener { showQrFullScreen(bitmap) }
                 v.findViewById<TextView>(R.id.tez_qr_description)?.let {
-                    it.text = "Pay with any UPI app · Tap QR to enlarge"
+                    it.text = "QR expires in 05:00 · Tap QR to enlarge"
                     it.maxLines = 1
                     it.ellipsize = android.text.TextUtils.TruncateAt.END
                 }
@@ -511,6 +511,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                     btnQrPaid.visibility = View.GONE
                 } else {
                     btnQrPaid.visibility = View.VISIBLE
+                    btnQrPaid.isAllCaps = false
                     // ── QR BUG FIX: tap "I've Paid" → directly start status polling ──
                     btnQrPaid.setOnClickListener {
                         currentCheckBudgetSeconds = computeAutoCheckBudgetSeconds()
@@ -1120,23 +1121,18 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         }
 
         val descView = rootView.findViewById<TextView>(R.id.tez_qr_description)
-        val timerContainer = (descView?.parent as? ViewGroup) ?: (qrSection as? ViewGroup)
-        val timerTv = qrTimerLabel ?: TextView(ctx).apply {
+        val timerTv = descView ?: TextView(ctx).apply {
             textSize = 11.5f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = android.view.Gravity.CENTER
             setPadding(0, (4 * d).toInt(), 0, (4 * d).toInt())
         }.also { tv ->
-            qrTimerLabel = tv
-            if (timerContainer != null) {
-                val insertIdx = if (descView != null) timerContainer.indexOfChild(descView) + 1 else timerContainer.childCount
-                timerContainer.addView(
-                    tv,
-                    insertIdx,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                )
-            }
+            (qrSection as? ViewGroup)?.addView(
+                tv,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
         }
+        qrTimerLabel = timerTv
         timerTv.setTextColor(style.normalText)
 
         val totalSeconds = (settings.qrExpiresInSeconds ?: 300).coerceAtLeast(0)
@@ -1212,7 +1208,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
             while (remaining >= 0 && !resultDelivered && isAdded) {
                 val mins = remaining / 60
                 val secs = remaining % 60
-                timerTv.text = String.format("QR expires in %02d:%02d", mins, secs)
+                timerTv.text = String.format("QR expires in %02d:%02d · Tap QR to enlarge", mins, secs)
 
                 when {
                     remaining <= 15 -> {
@@ -1235,7 +1231,18 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                 if (btnQrPaid.visibility == View.VISIBLE && remaining > 0) {
                     val cycleElapsed = elapsed % 60
                     val nextCheckIn = 60 - cycleElapsed
-                    btnQrPaid.text = "I've Paid · Next check in ${nextCheckIn}s"
+                    val sub = if (nextCheckIn == 60) "next autocheck in 1 min" else "next autocheck in ${nextCheckIn}s"
+                    val label = "I've Payed, Check NOW !!!\n$sub"
+                    val span = android.text.SpannableString(label).apply {
+                        val split = label.indexOf('\n')
+                        setSpan(
+                            android.text.style.RelativeSizeSpan(0.72f),
+                            split + 1,
+                            label.length,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                    btnQrPaid.text = span
                     btnProgressView?.setProgress(cycleElapsed / 60f)
 
                     if (elapsed > 0 && cycleElapsed == 0) {
