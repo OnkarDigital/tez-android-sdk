@@ -356,3 +356,140 @@ internal class ConfettiDrawable private constructor(
         }
     }
 }
+
+/**
+ * Rounded-rectangle "time left" border ring around the QR code.
+ * Starts at top-center and drains clockwise over the QR expiry window.
+ */
+internal class TezQrBorderRingView(context: Context) : View(context) {
+
+    private var strokePx = 3.5f * resources.displayMetrics.density
+    private var radiusPx = 12f * resources.displayMetrics.density
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = strokePx
+    }
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = strokePx
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val fullPath = Path()
+    private val segmentPath = Path()
+    private val pathMeasure = PathMeasure()
+    private var pathLength = 0f
+    private var lastW = 0
+    private var lastH = 0
+
+    private var fraction = 1f
+    private var drainAnimator: ValueAnimator? = null
+    private var pulseAnimator: ValueAnimator? = null
+
+    fun configure(arcColor: Int, trackColor: Int, strokeDp: Float, cornerRadiusDp: Float) {
+        val d = resources.displayMetrics.density
+        strokePx = strokeDp * d
+        radiusPx = cornerRadiusDp * d
+        trackPaint.strokeWidth = strokePx
+        trackPaint.color = trackColor
+        arcPaint.strokeWidth = strokePx
+        arcPaint.color = arcColor
+        lastW = 0
+        invalidate()
+    }
+
+    fun setArcColor(color: Int) {
+        arcPaint.color = color
+        invalidate()
+    }
+
+    fun startDrain(durationMs: Long) {
+        drainAnimator?.cancel()
+        if (durationMs <= 0L || !animationsEnabled(context)) {
+            fraction = if (durationMs <= 0L) 0f else 1f
+            invalidate()
+            return
+        }
+        fraction = 1f
+        drainAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = durationMs
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                fraction = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    fun setUrgentPulse(enabled: Boolean) {
+        if (!enabled) {
+            pulseAnimator?.cancel()
+            pulseAnimator = null
+            alpha = 1f
+            return
+        }
+        if (pulseAnimator != null || !animationsEnabled(context)) return
+        pulseAnimator = ValueAnimator.ofFloat(1f, 0.42f, 1f).apply {
+            duration = 1000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { alpha = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    fun stop() {
+        drainAnimator?.cancel()
+        pulseAnimator?.cancel()
+        pulseAnimator = null
+        alpha = 1f
+    }
+
+    private fun rebuildPathIfNeeded(w: Int, h: Int) {
+        if (w == lastW && h == lastH && pathLength > 0f) return
+        lastW = w
+        lastH = h
+        val half = strokePx / 2f
+        val left = half
+        val top = half
+        val right = w - half
+        val bottom = h - half
+        val r = radiusPx.coerceAtMost(min(right - left, bottom - top) / 2f)
+        val cx = (left + right) / 2f
+
+        fullPath.reset()
+        // Start at top-center and trace clockwise so draining matches a clock face
+        fullPath.moveTo(cx, top)
+        fullPath.lineTo(right - r, top)
+        fullPath.quadTo(right, top, right, top + r)
+        fullPath.lineTo(right, bottom - r)
+        fullPath.quadTo(right, bottom, right - r, bottom)
+        fullPath.lineTo(left + r, bottom)
+        fullPath.quadTo(left, bottom, left, bottom - r)
+        fullPath.lineTo(left, top + r)
+        fullPath.quadTo(left, top, left + r, top)
+        fullPath.close()
+
+        pathMeasure.setPath(fullPath, false)
+        pathLength = pathMeasure.length
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+        rebuildPathIfNeeded(width, height)
+        canvas.drawPath(fullPath, trackPaint)
+        if (fraction > 0f && pathLength > 0f) {
+            segmentPath.reset()
+            pathMeasure.getSegment(0f, pathLength * fraction.coerceIn(0f, 1f), segmentPath, true)
+            canvas.drawPath(segmentPath, arcPaint)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stop()
+        super.onDetachedFromWindow()
+    }
+}

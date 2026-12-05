@@ -168,6 +168,12 @@ data class CheckoutSettings(
      */
     val manualUtrRevealInSeconds: Int? = null,
     /**
+     * Remaining seconds before this order's QR expires (dynamic per-merchant
+     * order_timeout_minutes). Null when an older backend doesn't send it — SDK
+     * then falls back to 300s (5 minutes) without breaking anything.
+     */
+    val qrExpiresInSeconds: Int? = null,
+    /**
      * Merchant's VIP plan state (top-level `is_vip` of get_checkout_settings.php).
      * Without VIP the server turns every UPI app button off — the SDK uses this to
      * say so instead of wrongly claiming "no UPI app found on this phone".

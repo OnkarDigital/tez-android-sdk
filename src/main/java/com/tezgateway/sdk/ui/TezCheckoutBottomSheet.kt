@@ -118,6 +118,9 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
     private var logoPulse: android.animation.Animator? = null
     private var pendingPulse: android.animation.Animator? = null
     private var qrDialog: Dialog? = null
+    private var qrExpiryJob: Job? = null
+    private var qrBorderRing: TezQrBorderRingView? = null
+    private var qrTimerLabel: TextView? = null
     private var themeIdCurrent = 1
     private var headerColorCurrent = Color.GRAY
 
@@ -499,6 +502,8 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                     btnQrPaid.backgroundTintList =
                         android.content.res.ColorStateList.valueOf(headerColor)
                 }
+
+                setupQrExpiryRingAndTimer(v, qrSection, qrImageView, themeId, headerColor)
 
                 // In manual mode, the user must submit UTR. Hide the "I've Paid" check status button.
                 if (settings.method.equals("Manual", ignoreCase = true)) {
@@ -967,6 +972,8 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
     ) {
         resultDelivered = true
         timerJob?.cancel()
+        qrExpiryJob?.cancel()
+        qrBorderRing?.stop()
 
         // Hide the whole "checking" block (spinner frame + logo, message, timer chip) —
         // hiding only the spinner left an empty 72dp frame, the logo and an empty pill.
@@ -1058,6 +1065,156 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         ring = TezCountdownRingView(ctx).apply { setColors(arc, track) }
         wrap.addView(ring, 0, FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
         statusSpinner.visibility = View.GONE
+    }
+
+    /**
+     * Wraps the QR code in a theme-matched animated draining border ring and
+     * shows a dynamic countdown ("QR expires in MM:SS") synced to settings.qrExpiresInSeconds.
+     */
+    private fun setupQrExpiryRingAndTimer(
+        rootView: View,
+        qrSection: View,
+        qrImageView: ImageView,
+        themeId: Int,
+        headerColor: Int
+    ) {
+        val ctx = context ?: return
+        val d = resources.displayMetrics.density
+        val accent = if (luminance(headerColor) > 0.8) mixWithBlack(headerColor, 0.45f) else headerColor
+
+        val style = when (themeId) {
+            2 -> QrRingStyle(accent, 0x26FFFFFF, 3.5f, 12f, 0xFFA5B4FC.toInt(), 0xFFFBBF24.toInt(), 0xFFF87171.toInt())
+            3 -> QrRingStyle(0xFF00FF66.toInt(), 0x1F000000, 3.5f, 8f, Color.BLACK, 0xFFD97706.toInt(), 0xFFDC2626.toInt())
+            4 -> QrRingStyle(0xFFD4AF37.toInt(), 0x33D4AF37, 3.0f, 16f, 0xFFE6C280.toInt(), 0xFFF59E0B.toInt(), 0xFFEF4444.toInt())
+            else -> QrRingStyle(accent, (accent and 0x00FFFFFF) or 0x22000000, 3.5f, 12f, 0xFF475569.toInt(), 0xFFD97706.toInt(), 0xFFDC2626.toInt())
+        }
+
+        val ringView = TezQrBorderRingView(ctx).apply {
+            configure(style.arcColor, style.trackColor, style.strokeDp, style.radiusDp)
+        }
+        qrBorderRing = ringView
+
+        val parent = qrImageView.parent as? ViewGroup
+        if (parent is FrameLayout) {
+            if (parent.indexOfChild(ringView) == -1) {
+                parent.addView(
+                    ringView,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                )
+            }
+        } else if (parent != null) {
+            val idx = parent.indexOfChild(qrImageView)
+            val origLp = qrImageView.layoutParams
+            val pad = (6 * d).toInt()
+            val frameLp = LinearLayout.LayoutParams(
+                if (origLp.width > 0) origLp.width + pad * 2 else origLp.width,
+                if (origLp.height > 0) origLp.height + pad * 2 else origLp.height
+            ).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                if (origLp is ViewGroup.MarginLayoutParams) {
+                    setMargins(origLp.leftMargin, origLp.topMargin, origLp.rightMargin, origLp.bottomMargin)
+                }
+            }
+            val frame = FrameLayout(ctx).apply { setPadding(pad, pad, pad, pad) }
+            parent.removeViewAt(idx)
+            frame.addView(qrImageView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            frame.addView(ringView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            parent.addView(frame, idx, frameLp)
+        }
+
+        val descView = rootView.findViewById<TextView>(R.id.tez_qr_description)
+        val timerContainer = (descView?.parent as? ViewGroup) ?: (qrSection as? ViewGroup)
+        val timerTv = qrTimerLabel ?: TextView(ctx).apply {
+            textSize = 11.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, (4 * d).toInt(), 0, (4 * d).toInt())
+        }.also { tv ->
+            qrTimerLabel = tv
+            if (timerContainer != null) {
+                val insertIdx = if (descView != null) timerContainer.indexOfChild(descView) + 1 else timerContainer.childCount
+                timerContainer.addView(
+                    tv,
+                    insertIdx,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+            }
+        }
+        timerTv.setTextColor(style.normalText)
+
+        val totalSeconds = (settings.qrExpiresInSeconds ?: 300).coerceAtLeast(0)
+        qrExpiryJob?.cancel()
+
+        if (totalSeconds <= 0) {
+            timerTv.text = "QR expired"
+            timerTv.setTextColor(style.urgentColor)
+            ringView.startDrain(0L)
+            onQrExpired()
+            return
+        }
+
+        ringView.startDrain(totalSeconds * 1000L)
+        qrExpiryJob = lifecycleScope.launch {
+            var remaining = totalSeconds
+            while (remaining >= 0 && !resultDelivered && isAdded) {
+                val mins = remaining / 60
+                val secs = remaining % 60
+                timerTv.text = String.format("QR expires in %02d:%02d", mins, secs)
+
+                when {
+                    remaining <= 15 -> {
+                        timerTv.setTextColor(style.urgentColor)
+                        ringView.setArcColor(style.urgentColor)
+                        ringView.setUrgentPulse(true)
+                    }
+                    remaining <= 60 -> {
+                        timerTv.setTextColor(style.warnColor)
+                        ringView.setArcColor(style.warnColor)
+                        ringView.setUrgentPulse(false)
+                    }
+                    else -> {
+                        timerTv.setTextColor(style.normalText)
+                        ringView.setArcColor(style.arcColor)
+                        ringView.setUrgentPulse(false)
+                    }
+                }
+
+                if (remaining == 0) {
+                    onQrExpired()
+                    break
+                }
+                delay(1000L)
+                remaining--
+            }
+        }
+    }
+
+    private data class QrRingStyle(
+        val arcColor: Int,
+        val trackColor: Int,
+        val strokeDp: Float,
+        val radiusDp: Float,
+        val normalText: Int,
+        val warnColor: Int,
+        val urgentColor: Int
+    )
+
+    private fun onQrExpired() {
+        if (resultDelivered || !isAdded) return
+        pollingService?.stopPolling()
+        qrBorderRing?.stop()
+        paymentSection.visibility = View.GONE
+        amountSection.visibility = View.GONE
+        checkingSection.visibility = View.VISIBLE
+        resolvedStatus = "PENDING"
+        resolvedReason = "QR expired"
+        showResult(
+            iconText    = "⏳",
+            title       = "QR Expired",
+            subtitle    = "Payment time limit ended.\nPlease close and start a new payment.",
+            cardBgColor = 0xFFFFF8E1.toInt(),
+            titleColor  = 0xFFE65100.toInt()
+        )
     }
 
     /** W8/W9 — animated ✓ / ✗ icon, placed where the text icon sits in every theme. */
@@ -1250,6 +1407,8 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         super.onDestroyView()
         pollingService?.stopPolling()
         timerJob?.cancel()
+        qrExpiryJob?.cancel()
+        qrBorderRing?.stop()
         logoPulse?.cancel(); logoPulse = null
         pendingPulse?.cancel(); pendingPulse = null
         qrDialog?.dismiss(); qrDialog = null

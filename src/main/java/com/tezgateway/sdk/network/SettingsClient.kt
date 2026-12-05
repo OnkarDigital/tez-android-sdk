@@ -65,6 +65,8 @@ internal object SettingsClient {
             latestSdkVersion    = s.optString("latest_sdk_version", ""),
             manualUtrRevealInSeconds = if (s.isNull("manual_utr_reveal_in_seconds")) null
                                        else s.optInt("manual_utr_reveal_in_seconds"),
+            qrExpiresInSeconds  = if (s.isNull("qr_expires_in_seconds")) null
+                                  else s.optInt("qr_expires_in_seconds"),
             isVip               = json.optBoolean("is_vip", true)
         )
     }
