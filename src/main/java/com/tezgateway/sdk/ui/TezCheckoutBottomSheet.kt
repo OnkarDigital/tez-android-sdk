@@ -512,6 +512,21 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                 } else {
                     btnQrPaid.visibility = View.VISIBLE
                     btnQrPaid.isAllCaps = false
+                    btnQrPaid.isSingleLine = false
+                    btnQrPaid.maxLines = 2
+                    btnQrPaid.textSize = 13.5f
+                    btnQrPaid.minHeight = (54 * resources.displayMetrics.density).toInt()
+                    val padH = (14 * resources.displayMetrics.density).toInt()
+                    val padT = (8 * resources.displayMetrics.density).toInt()
+                    val padB = (10 * resources.displayMetrics.density).toInt()
+                    btnQrPaid.setPadding(padH, padT, padH, padB)
+                    (btnQrPaid as? com.google.android.material.button.MaterialButton)?.let { mb ->
+                        mb.insetTop = 0
+                        mb.insetBottom = 0
+                    }
+                    btnQrPaid.layoutParams = btnQrPaid.layoutParams.apply {
+                        height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
                     // ── QR BUG FIX: tap "I've Paid" → directly start status polling ──
                     btnQrPaid.setOnClickListener {
                         currentCheckBudgetSeconds = computeAutoCheckBudgetSeconds()
@@ -1138,7 +1153,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         val totalSeconds = (settings.qrExpiresInSeconds ?: 300).coerceAtLeast(0)
         qrExpiryJob?.cancel()
 
-        // Attach slim bottom-border progress bar onto btnQrPaid (when visible)
+        // Attach thin (2.5dp) bottom-border progress bar flush inside btnQrPaid's bottom edge
         var btnProgressView: TezBottomProgressView? = null
         if (btnQrPaid.visibility == View.VISIBLE) {
             val btnParent = btnQrPaid.parent as? ViewGroup
@@ -1148,9 +1163,16 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                 else -> Color.WHITE
             }
             val trackCol = when (themeId) {
-                3, 4 -> 0x33000000
-                else -> 0x3DFFFFFF
+                3, 4 -> 0x26000000
+                else -> 0x33FFFFFF
             }
+            val btnRadiusPx = when (themeId) {
+                3 -> 8f * d
+                4 -> 16f * d
+                else -> 14f * d
+            }
+            val barHeightPx = (2.5f * d).toInt().coerceAtLeast(2)
+
             if (btnParent is FrameLayout) {
                 btnProgressView = qrBtnProgress ?: TezBottomProgressView(ctx).apply {
                     setColors(fillCol, trackCol)
@@ -1160,7 +1182,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                         pv,
                         FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
-                            (3 * d).toInt(),
+                            barHeightPx,
                             android.view.Gravity.BOTTOM
                         )
                     )
@@ -1169,6 +1191,11 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                 val bIdx = btnParent.indexOfChild(btnQrPaid)
                 val bLp = btnQrPaid.layoutParams
                 val btnFrame = FrameLayout(ctx).apply {
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: android.graphics.Outline) {
+                            outline.setRoundRect(0, 0, view.width, view.height, btnRadiusPx)
+                        }
+                    }
                     clipToOutline = true
                 }
                 btnParent.removeViewAt(bIdx)
@@ -1184,7 +1211,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                         pv,
                         FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
-                            (3 * d).toInt(),
+                            barHeightPx,
                             android.view.Gravity.BOTTOM
                         )
                     )
