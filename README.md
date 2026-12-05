@@ -14,6 +14,10 @@ A native Android SDK for integrating TezGateway UPI payment gateway — **no Web
 - ☕ **Java + Kotlin** — fully compatible with both languages
 - 🧩 **Zero setup** (1.1.0+) — works from any Activity (AppCompat, Flutter, Compose…) and any app theme; no FileProvider conflicts
 
+## What's new in 1.1.8
+
+- Made the autocheck bottom progress bar thicker (`4.5dp`) and continuously animated at 60fps via `ValueAnimator` (`LinearInterpolator`) instead of 1-second jumps
+
 ## What's new in 1.1.7
 
 - Rendered the autocheck bottom progress bar via `btnQrPaid.overlay` (`TezButtonBottomProgressDrawable`) so it always draws on top of `MaterialButton` and stays flush-clipped to the rounded bottom edge
@@ -93,7 +97,7 @@ No code changes are needed when upgrading from 1.0.30 — only the version numbe
 
 ```gradle
 dependencies {
-    implementation 'com.github.OnkarDigital:tez-android-sdk:1.1.7'
+    implementation 'com.github.OnkarDigital:tez-android-sdk:1.1.8'
 }
 ```
 
@@ -254,4 +258,4 @@ Configure your Webhook URL in the TezGateway merchant panel. When a payment sett
 
 ---
 
-*TezGateway Android SDK · 1.1.7*
+*TezGateway Android SDK · 1.1.8*

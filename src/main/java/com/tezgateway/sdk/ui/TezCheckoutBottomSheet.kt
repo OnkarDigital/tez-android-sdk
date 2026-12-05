@@ -986,6 +986,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         timerJob?.cancel()
         qrExpiryJob?.cancel()
         qrBorderRing?.stop()
+        qrBtnProgress?.stop()
 
         // Hide the whole "checking" block (spinner frame + logo, message, timer chip) —
         // hiding only the spinner left an empty 72dp frame, the logo and an empty pill.
@@ -1171,7 +1172,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                 4 -> 16f * d
                 else -> 14f * d
             }
-            val barHeightPx = 3f * d
+            val barHeightPx = 4.5f * d
 
             btnQrPaid.overlay.clear()
             btnProgressDrawable = TezButtonBottomProgressDrawable(
@@ -1243,10 +1244,14 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                         )
                     }
                     btnQrPaid.text = span
-                    btnProgressDrawable?.setProgress(cycleElapsed / 60f)
+
+                    if (cycleElapsed == 0 && elapsed == 0) {
+                        btnProgressDrawable?.startCycle(minOf(60, remaining) * 1000L)
+                    }
 
                     if (elapsed > 0 && cycleElapsed == 0) {
                         btnQrPaid.text = "Checking status..."
+                        btnProgressDrawable?.stop()
                         btnProgressDrawable?.setProgress(1f)
                         val shot = withContext(Dispatchers.IO) {
                             oneShotPoller().checkOnce()
@@ -1259,6 +1264,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                             handleResolvedStatus(shot.status, shot.utr, shot.message)
                             break
                         }
+                        btnProgressDrawable?.startCycle(minOf(60, remaining) * 1000L)
                     }
                 }
 
@@ -1519,6 +1525,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         timerJob?.cancel()
         qrExpiryJob?.cancel()
         qrBorderRing?.stop()
+        qrBtnProgress?.stop()
         logoPulse?.cancel(); logoPulse = null
         pendingPulse?.cancel(); pendingPulse = null
         qrDialog?.dismiss(); qrDialog = null

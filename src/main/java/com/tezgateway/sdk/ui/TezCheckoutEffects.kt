@@ -548,11 +548,39 @@ internal class TezButtonBottomProgressDrawable(
     private val clipPath = Path()
     private val rect = RectF()
     private var progress = 0f
+    private var cycleAnimator: ValueAnimator? = null
 
     fun setProgress(value: Float) {
         progress = value.coerceIn(0f, 1f)
         invalidateSelf()
     }
+
+    /** Smoothly animates the bar from 0% to 100% over [durationMs] at display refresh rate. */
+    fun startCycle(durationMs: Long) {
+        cycleAnimator?.cancel()
+        if (durationMs <= 0L || !animationsEnabled(null)) {
+            setProgress(if (durationMs <= 0L) 1f else 0f)
+            return
+        }
+        progress = 0f
+        invalidateSelf()
+        cycleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidateSelf()
+            }
+            start()
+        }
+    }
+
+    fun stop() {
+        cycleAnimator?.cancel()
+        cycleAnimator = null
+    }
+
+    private fun animationsEnabled(unused: Context?): Boolean = true
 
     override fun onBoundsChange(bounds: android.graphics.Rect) {
         super.onBoundsChange(bounds)
