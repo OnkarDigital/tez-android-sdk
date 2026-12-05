@@ -14,6 +14,11 @@ A native Android SDK for integrating TezGateway UPI payment gateway — **no Web
 - ☕ **Java + Kotlin** — fully compatible with both languages
 - 🧩 **Zero setup** (1.1.0+) — works from any Activity (AppCompat, Flutter, Compose…) and any app theme; no FileProvider conflicts
 
+## What's new in 1.1.5
+
+- Polished `"I've Payed, Check NOW !!!"` button with small-letter `next autocheck in ...` subtext and bottom progress bar
+- Single-line QR expiry timer (`QR expires in MM:SS · Tap QR to enlarge`) to save vertical space below the QR
+
 ## What's new in 1.1.4
 
 - Auto-check payment status every 60s while the QR screen is open, with `"I've Paid · Next check in Ns"` and a bottom-border progress bar on the button
@@ -79,7 +84,7 @@ No code changes are needed when upgrading from 1.0.30 — only the version numbe
 
 ```gradle
 dependencies {
-    implementation 'com.github.OnkarDigital:tez-android-sdk:1.1.4'
+    implementation 'com.github.OnkarDigital:tez-android-sdk:1.1.5'
 }
 ```
 
@@ -240,4 +245,4 @@ Configure your Webhook URL in the TezGateway merchant panel. When a payment sett
 
 ---
 
-*TezGateway Android SDK · 1.1.4*
+*TezGateway Android SDK · 1.1.5*
