@@ -120,7 +120,7 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
     private var qrDialog: Dialog? = null
     private var qrExpiryJob: Job? = null
     private var qrBorderRing: TezQrBorderRingView? = null
-    private var qrBtnProgress: TezBottomProgressView? = null
+    private var qrBtnProgress: TezButtonBottomProgressDrawable? = null
     private var qrTimerLabel: TextView? = null
     private var themeIdCurrent = 1
     private var headerColorCurrent = Color.GRAY
@@ -1153,70 +1153,43 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
         val totalSeconds = (settings.qrExpiresInSeconds ?: 300).coerceAtLeast(0)
         qrExpiryJob?.cancel()
 
-        // Attach thin (2.5dp) bottom-border progress bar flush inside btnQrPaid's bottom edge
-        var btnProgressView: TezBottomProgressView? = null
+        // Attach thin (3dp) bottom-border progress drawable onto btnQrPaid.overlay
+        // so it always draws on top of MaterialButton's background, clipped to its corners.
+        var btnProgressDrawable: TezButtonBottomProgressDrawable? = null
         if (btnQrPaid.visibility == View.VISIBLE) {
-            val btnParent = btnQrPaid.parent as? ViewGroup
             val fillCol = when (themeId) {
                 3 -> Color.BLACK
                 4 -> 0xFF121212.toInt()
                 else -> Color.WHITE
             }
             val trackCol = when (themeId) {
-                3, 4 -> 0x26000000
-                else -> 0x33FFFFFF
+                3, 4 -> 0x33000000
+                else -> 0x3DFFFFFF
             }
             val btnRadiusPx = when (themeId) {
                 3 -> 8f * d
                 4 -> 16f * d
                 else -> 14f * d
             }
-            val barHeightPx = (2.5f * d).toInt().coerceAtLeast(2)
+            val barHeightPx = 3f * d
 
-            if (btnParent is FrameLayout) {
-                btnProgressView = qrBtnProgress ?: TezBottomProgressView(ctx).apply {
-                    setColors(fillCol, trackCol)
-                }.also { pv ->
-                    qrBtnProgress = pv
-                    btnParent.addView(
-                        pv,
-                        FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            barHeightPx,
-                            android.view.Gravity.BOTTOM
-                        )
-                    )
+            btnQrPaid.overlay.clear()
+            btnProgressDrawable = TezButtonBottomProgressDrawable(
+                barHeightPx = barHeightPx,
+                cornerRadiusPx = btnRadiusPx,
+                fillColor = fillCol,
+                trackColor = trackCol
+            ).also { pd ->
+                qrBtnProgress = pd
+                if (btnQrPaid.width > 0 && btnQrPaid.height > 0) {
+                    pd.setBounds(0, 0, btnQrPaid.width, btnQrPaid.height)
                 }
-            } else if (btnParent != null) {
-                val bIdx = btnParent.indexOfChild(btnQrPaid)
-                val bLp = btnQrPaid.layoutParams
-                val btnFrame = FrameLayout(ctx).apply {
-                    outlineProvider = object : android.view.ViewOutlineProvider() {
-                        override fun getOutline(view: View, outline: android.graphics.Outline) {
-                            outline.setRoundRect(0, 0, view.width, view.height, btnRadiusPx)
-                        }
+                btnQrPaid.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    if (v.width > 0 && v.height > 0) {
+                        pd.setBounds(0, 0, v.width, v.height)
                     }
-                    clipToOutline = true
                 }
-                btnParent.removeViewAt(bIdx)
-                btnFrame.addView(
-                    btnQrPaid,
-                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                )
-                btnProgressView = TezBottomProgressView(ctx).apply {
-                    setColors(fillCol, trackCol)
-                }.also { pv ->
-                    qrBtnProgress = pv
-                    btnFrame.addView(
-                        pv,
-                        FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            barHeightPx,
-                            android.view.Gravity.BOTTOM
-                        )
-                    )
-                }
-                btnParent.addView(btnFrame, bIdx, bLp)
+                btnQrPaid.overlay.add(pd)
             }
         }
 
@@ -1270,11 +1243,11 @@ class TezCheckoutBottomSheet : BottomSheetDialogFragment() {
                         )
                     }
                     btnQrPaid.text = span
-                    btnProgressView?.setProgress(cycleElapsed / 60f)
+                    btnProgressDrawable?.setProgress(cycleElapsed / 60f)
 
                     if (elapsed > 0 && cycleElapsed == 0) {
                         btnQrPaid.text = "Checking status..."
-                        btnProgressView?.setProgress(1f)
+                        btnProgressDrawable?.setProgress(1f)
                         val shot = withContext(Dispatchers.IO) {
                             oneShotPoller().checkOnce()
                         }

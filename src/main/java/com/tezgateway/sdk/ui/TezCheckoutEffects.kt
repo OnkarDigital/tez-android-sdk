@@ -525,3 +525,59 @@ internal class TezBottomProgressView(context: Context) : View(context) {
         }
     }
 }
+
+/**
+ * Overlay drawable attached to [btnQrPaid.overlay] so it always draws on top of
+ * MaterialButton's background, clipped cleanly to the button's rounded bottom edge.
+ */
+internal class TezButtonBottomProgressDrawable(
+    private val barHeightPx: Float,
+    private val cornerRadiusPx: Float,
+    fillColor: Int,
+    trackColor: Int
+) : Drawable() {
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = trackColor
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = fillColor
+    }
+    private val clipPath = Path()
+    private val rect = RectF()
+    private var progress = 0f
+
+    fun setProgress(value: Float) {
+        progress = value.coerceIn(0f, 1f)
+        invalidateSelf()
+    }
+
+    override fun onBoundsChange(bounds: android.graphics.Rect) {
+        super.onBoundsChange(bounds)
+        rect.set(bounds)
+        clipPath.reset()
+        clipPath.addRoundRect(rect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+    }
+
+    override fun draw(canvas: Canvas) {
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        if (w <= 0f || h <= 0f) return
+        val top = (h - barHeightPx).coerceAtLeast(0f)
+
+        canvas.save()
+        canvas.clipPath(clipPath)
+        canvas.drawRect(0f, top, w, h, trackPaint)
+        if (progress > 0f) {
+            canvas.drawRect(0f, top, w * progress, h, fillPaint)
+        }
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
